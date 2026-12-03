@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.chengchuan.erp.mapper.SettlementMapper">
+  <sql id="viewSql"><![CDATA[SELECT s.*,s.amount-s.paid outstanding FROM settlement s]]></sql>
+  <sql id="filters">
+    <where>
+      <if test="query.q != null and query.q.trim() != ''">
+        AND (LOWER(COALESCE(doc_no,'')) LIKE #{query.search} ESCAPE '!' OR LOWER(COALESCE(source_no,'')) LIKE #{query.search} ESCAPE '!' OR LOWER(COALESCE(partner,'')) LIKE #{query.search} ESCAPE '!')
+      </if>
+      <if test="query.status != null and query.status != ''">AND status=#{query.status}</if>
+      <if test="query.kind != null and query.kind != ''">AND kind=#{query.kind}</if>
+      <if test="query.from != null or query.to != null">AND created_at &gt;= #{query.fromTime} AND created_at &lt; #{query.toTime}</if>
+    </where>
+  </sql>
+  <select id="selectPageRows" resultType="com.chengchuan.erp.vo.SettlementVO">
+    SELECT * FROM (<include refid="viewSql"/>) v <include refid="filters"/> ORDER BY id DESC LIMIT #{limit} OFFSET #{offset}
+  </select>
+  <select id="countPageRows" resultType="long">
+    SELECT COUNT(*) FROM (<include refid="viewSql"/>) v <include refid="filters"/>
+  </select>
+  <select id="selectView" resultType="com.chengchuan.erp.vo.SettlementVO">
+    SELECT * FROM (<include refid="viewSql"/>) v WHERE id=#{id}
+  </select>
+</mapper>

@@ -1,0 +1,16 @@
+**/target/
+**/node_modules/
+frontend/dist/
+data/
+logs/
+.env
+*.log
+.idea/
+.vscode/
+work/
+
+# Local private configuration and build cache
+**/application-private.yml
+.env.*
+!.env.example
+*.tsbuildinfo

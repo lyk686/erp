@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.chengchuan.erp.mapper.SkuMappingMapper">
+  <sql id="viewSql"><![CDATA[SELECT m.*,s.name shop_name,p.code sku,p.name product_name FROM sku_mapping m JOIN master_data s ON s.id=m.shop_id JOIN product p ON p.id=m.product_id]]></sql>
+  <sql id="filters">
+    <where>
+      <if test="query.q != null and query.q.trim() != ''">
+        AND (LOWER(COALESCE(external_sku,'')) LIKE #{query.search} ESCAPE '!' OR LOWER(COALESCE(sku,'')) LIKE #{query.search} ESCAPE '!' OR LOWER(COALESCE(product_name,'')) LIKE #{query.search} ESCAPE '!' OR LOWER(COALESCE(shop_name,'')) LIKE #{query.search} ESCAPE '!')
+      </if>
+      <if test="query.shop_id != null">AND shop_id=#{query.shop_id}</if>
+    </where>
+  </sql>
+  <select id="selectPageRows" resultType="com.chengchuan.erp.vo.SkuMappingVO">
+    SELECT * FROM (<include refid="viewSql"/>) v <include refid="filters"/> ORDER BY id DESC LIMIT #{limit} OFFSET #{offset}
+  </select>
+  <select id="countPageRows" resultType="long">
+    SELECT COUNT(*) FROM (<include refid="viewSql"/>) v <include refid="filters"/>
+  </select>
+</mapper>

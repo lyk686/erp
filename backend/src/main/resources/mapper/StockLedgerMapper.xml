@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.chengchuan.erp.mapper.StockLedgerMapper">
+  <sql id="viewSql"><![CDATA[SELECT l.*,p.code sku,p.name product_name,w.name warehouse_name,l.after_hand-l.before_hand hand_delta,l.after_reserved-l.before_reserved reserved_delta FROM stock_ledger l JOIN product p ON p.id=l.product_id JOIN master_data w ON w.id=l.warehouse_id]]></sql>
+  <sql id="filters">
+    <where>
+      <if test="query.q != null and query.q.trim() != ''">
+        AND (LOWER(COALESCE(sku,'')) LIKE #{query.search} ESCAPE '!' OR LOWER(COALESCE(product_name,'')) LIKE #{query.search} ESCAPE '!' OR LOWER(COALESCE(source_no,'')) LIKE #{query.search} ESCAPE '!' OR LOWER(COALESCE(reason,'')) LIKE #{query.search} ESCAPE '!')
+      </if>
+      <if test="query.warehouse_id != null">AND warehouse_id=#{query.warehouse_id}</if>
+      <if test="query.product_id != null">AND product_id=#{query.product_id}</if>
+      <if test="query.from != null or query.to != null">AND created_at &gt;= #{query.fromTime} AND created_at &lt; #{query.toTime}</if>
+    </where>
+  </sql>
+  <select id="selectPageRows" resultType="com.chengchuan.erp.vo.StockLedgerVO">
+    SELECT * FROM (<include refid="viewSql"/>) v <include refid="filters"/> ORDER BY id DESC LIMIT #{limit} OFFSET #{offset}
+  </select>
+  <select id="countPageRows" resultType="long">
+    SELECT COUNT(*) FROM (<include refid="viewSql"/>) v <include refid="filters"/>
+  </select>
+  <select id="selectForPurchase" resultType="com.chengchuan.erp.vo.StockLedgerVO">
+    SELECT * FROM (<include refid="viewSql"/>) v WHERE source_no IN (SELECT doc_no FROM goods_receipt WHERE purchase_id=#{id}) OR source_no IN (SELECT doc_no FROM purchase_return WHERE purchase_id=#{id}) ORDER BY id DESC
+  </select>
+  <select id="selectForOrder" resultType="com.chengchuan.erp.vo.StockLedgerVO">
+    SELECT * FROM (<include refid="viewSql"/>) v WHERE source_no=#{docNo} OR source_no IN (SELECT doc_no FROM after_sale WHERE order_id=#{id}) ORDER BY id DESC
+  </select>
+</mapper>

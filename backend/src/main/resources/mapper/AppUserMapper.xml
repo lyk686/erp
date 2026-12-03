@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.chengchuan.erp.mapper.AppUserMapper">
+  <sql id="viewSql"><![CDATA[SELECT id,username,display_name,role,active FROM app_user]]></sql>
+  <sql id="filters">
+    <where>
+      <if test="query.q != null and query.q.trim() != ''">
+        AND (LOWER(COALESCE(username,'')) LIKE #{query.search} ESCAPE '!' OR LOWER(COALESCE(display_name,'')) LIKE #{query.search} ESCAPE '!')
+      </if>
+      <if test="query.role != null and query.role != ''">AND role=#{query.role}</if>
+    </where>
+  </sql>
+  <select id="selectPageRows" resultType="com.chengchuan.erp.vo.UserVO">
+    SELECT * FROM (<include refid="viewSql"/>) v <include refid="filters"/> ORDER BY id DESC LIMIT #{limit} OFFSET #{offset}
+  </select>
+  <select id="countPageRows" resultType="long">
+    SELECT COUNT(*) FROM (<include refid="viewSql"/>) v <include refid="filters"/>
+  </select>
+</mapper>

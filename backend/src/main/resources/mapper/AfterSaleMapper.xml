@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.chengchuan.erp.mapper.AfterSaleMapper">
+  <sql id="viewSql"><![CDATA[SELECT r.*,o.doc_no order_no,c.name customer_name FROM after_sale r JOIN sales_order o ON o.id=r.order_id JOIN master_data c ON c.id=o.customer_id]]></sql>
+  <sql id="filters">
+    <where>
+      <if test="query.q != null and query.q.trim() != ''">
+        AND (LOWER(COALESCE(doc_no,'')) LIKE #{query.search} ESCAPE '!' OR LOWER(COALESCE(order_no,'')) LIKE #{query.search} ESCAPE '!' OR LOWER(COALESCE(reason,'')) LIKE #{query.search} ESCAPE '!')
+      </if>
+      <if test="query.status != null and query.status != ''">AND status=#{query.status}</if>
+      <if test="query.from != null or query.to != null">AND created_at &gt;= #{query.fromTime} AND created_at &lt; #{query.toTime}</if>
+    </where>
+  </sql>
+  <select id="selectPageRows" resultType="com.chengchuan.erp.vo.ReturnVO">
+    SELECT * FROM (<include refid="viewSql"/>) v <include refid="filters"/> ORDER BY id DESC LIMIT #{limit} OFFSET #{offset}
+  </select>
+  <select id="countPageRows" resultType="long">
+    SELECT COUNT(*) FROM (<include refid="viewSql"/>) v <include refid="filters"/>
+  </select>
+  <select id="selectView" resultType="com.chengchuan.erp.vo.ReturnVO">
+    SELECT * FROM (<include refid="viewSql"/>) v WHERE id=#{id}
+  </select>
+</mapper>

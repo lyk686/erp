@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.chengchuan.erp.mapper.MasterDataMapper">
+  <sql id="viewSql"><![CDATA[SELECT * FROM master_data]]></sql>
+  <sql id="filters">
+    <where>
+      <if test="query.q != null and query.q.trim() != ''">
+        AND (LOWER(COALESCE(code,'')) LIKE #{query.search} ESCAPE '!' OR LOWER(COALESCE(name,'')) LIKE #{query.search} ESCAPE '!' OR LOWER(COALESCE(contact,'')) LIKE #{query.search} ESCAPE '!')
+      </if>
+      <if test="query.kind != null and query.kind != ''">AND kind=#{query.kind}</if>
+    </where>
+  </sql>
+  <select id="selectPageRows" resultType="com.chengchuan.erp.entity.MasterData">
+    SELECT * FROM (<include refid="viewSql"/>) v <include refid="filters"/> ORDER BY id DESC LIMIT #{limit} OFFSET #{offset}
+  </select>
+  <select id="countPageRows" resultType="long">
+    SELECT COUNT(*) FROM (<include refid="viewSql"/>) v <include refid="filters"/>
+  </select>
+</mapper>

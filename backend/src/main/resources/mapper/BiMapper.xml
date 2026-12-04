@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.chengchuan.erp.mapper.BiMapper">
+  <!-- 每行是一条发货商品或验收退货商品；不将多个一对多关系直接连接求和。 -->
+  <sql id="dimensions">
+    <if test="query.shop_id != null">AND o.shop_id=#{query.shop_id}</if>
+    <if test="query.warehouse_id != null">AND o.warehouse_id=#{query.warehouse_id}</if>
+    <if test="query.product_id != null">AND l.product_id=#{query.product_id}</if>
+  </sql>
+  <sql id="events">
+    SELECT 'SALE' event_type,o.id source_id,o.doc_no source_no,o.id order_id,
+      o.doc_no order_no,o.shop_id,o.warehouse_id,l.product_id,l.sku,l.product_name,
+      l.id line_id,o.shipped_at event_time,l.price,l.qty shipped_qty,0 returned_qty,
+      l.qty*l.price gross_sales,CAST(0 AS DECIMAL(18,2)) sales_returns,l.qty*l.price net_sales
+    FROM sales_order o JOIN sales_line l ON l.order_id=o.id
+    WHERE o.shipped_at &gt;= #{query.fromTime} AND o.shipped_at &lt; #{query.toTime}
+    <include refid="dimensions"/>
+    UNION ALL
+    SELECT 'RETURN',r.id,r.doc_no,o.id,o.doc_no,o.shop_id,o.warehouse_id,
+      l.product_id,l.sku,l.product_name,l.id,r.received_at,l.price,0,l.qty,
+      CAST(0 AS DECIMAL(18,2)),l.qty*l.price,-l.qty*l.price
+    FROM after_sale r JOIN sales_order o ON o.id=r.order_id
+      JOIN after_sale_line l ON l.return_id=r.id
+    WHERE r.status='RECEIVED' AND r.received_at &gt;= #{query.fromTime}
+      AND r.received_at &lt; #{query.toTime}
+    <include refid="dimensions"/>
+  </sql>
+  <sql id="metrics">
+    COALESCE(SUM(e.gross_sales),0) gross_sales,COALESCE(SUM(e.sales_returns),0) sales_returns,
+    COALESCE(SUM(e.net_sales),0) net_sales,
+    COUNT(DISTINCT CASE WHEN e.event_type='SALE' THEN e.order_id END) shipped_orders,
+    COALESCE(SUM(e.shipped_qty),0) shipped_qty,COALESCE(SUM(e.returned_qty),0) returned_qty
+  </sql>
+  <select id="metrics" resultType="com.chengchuan.erp.vo.BiMetricsVO">
+    SELECT <include refid="metrics"/> FROM (<include refid="events"/>) e
+  </select>
+  <select id="trend" resultType="com.chengchuan.erp.vo.BiTrendVO">
+    SELECT
+    <choose>
+      <when test="query.grain == 'week'">DATE_SUB(DATE(e.event_time),INTERVAL WEEKDAY(e.event_time) DAY)</when>
+      <when test="query.grain == 'month'">CAST(DATE_FORMAT(e.event_time,'%Y-%m-01') AS DATE)</when>
+      <otherwise>DATE(e.event_time)</otherwise>
+    </choose> period,
+    <include refid="metrics"/> FROM (<include refid="events"/>) e
+    GROUP BY period ORDER BY period
+  </select>
+  <select id="ranking" resultType="com.chengchuan.erp.vo.BiRankingVO">
+    SELECT d.id,d.name,d.code,<include refid="metrics"/>
+    FROM (<include refid="events"/>) e
+    <choose>
+      <when test="query.dimension == 'product'">JOIN product d ON d.id=e.product_id</when>
+      <otherwise>JOIN master_data d ON d.id=e.shop_id</otherwise>
+    </choose>
+    GROUP BY d.id,d.name,d.code ORDER BY net_sales DESC,d.id LIMIT 20
+  </select>
+  <select id="countDetails" resultType="long">
+    SELECT COUNT(*) FROM (<include refid="events"/>) e
+  </select>
+  <select id="details" resultType="com.chengchuan.erp.vo.BiDetailVO">
+    SELECT e.*,s.name shop_name,w.name warehouse_name FROM (<include refid="events"/>) e
+      JOIN master_data s ON s.id=e.shop_id JOIN master_data w ON w.id=e.warehouse_id
+    ORDER BY e.event_time DESC,e.event_type,e.source_id DESC,e.line_id
+    LIMIT #{limit} OFFSET #{offset}
+  </select>
+</mapper>

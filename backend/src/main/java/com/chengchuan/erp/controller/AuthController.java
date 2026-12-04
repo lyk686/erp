@@ -18,6 +18,7 @@ import org.springframework.web.bind.annotation.*;
 @RequiredArgsConstructor
 public class AuthController {
     private final UserService userService;
+    private final com.chengchuan.erp.security.AccessPolicy accessPolicy;
 
     @GetMapping("/health")
     public HealthVO health() {
@@ -36,7 +37,8 @@ public class AuthController {
                 principal.username(),
                 principal.displayName(),
                 principal.role(),
-                "MySQL");
+                "MySQL",
+                accessPolicy.permissions(principal.role()));
     }
 
     @PostMapping("/auth/password")

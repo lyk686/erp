@@ -21,25 +21,11 @@ public class ExportServiceImpl implements ExportService {
     @Override
     public String csv(String resource, PageQuery query) {
         List<Map<String, Object>> rows = new ArrayList<>();
-        if ("reports".equals(resource)) {
-            Map<String, Object> report =
-                    objectMapper.convertValue(
-                            queryService.reports(query), new TypeReference<>() {});
-            report.forEach(
-                    (key, value) -> {
-                        if (!(value instanceof Collection<?>) && !(value instanceof Map<?, ?>))
-                            rows.add(Map.of("metric", key, "value", value));
-                    });
-        } else {
-            for (Object item : queryService.export(resource, query)) {
-                Map<String, Object> row = objectMapper.convertValue(item, new TypeReference<>() {});
-                row.entrySet()
-                        .removeIf(
-                                entry ->
-                                        entry.getValue() instanceof Collection<?>
-                                                || entry.getValue() instanceof Map<?, ?>);
-                rows.add(row);
-            }
+        for (Object item : queryService.export(resource, query)) {
+            Map<String, Object> row = objectMapper.convertValue(item, new TypeReference<>() {});
+            row.entrySet().removeIf(entry -> entry.getValue() instanceof Collection<?>
+                    || entry.getValue() instanceof Map<?, ?>);
+            rows.add(row);
         }
         StringBuilder csv = new StringBuilder("\ufeff");
         if (rows.isEmpty()) return csv.toString();

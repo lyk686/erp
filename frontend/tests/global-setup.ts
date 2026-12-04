@@ -44,7 +44,7 @@ export default async function globalSetup() {
     if(!ready)throw new Error('Test backend failed to start')
     const client=await request.newContext({baseURL:'http://127.0.0.1:18081'})
     let csrf=(await (await client.get('/api/auth/csrf')).json()).token
-    const logged=await client.post('/api/auth/login',{form:{username:'admin',password:'Erp@123456'},headers:{'X-CSRF-TOKEN':csrf}})
+    const logged=await client.post('/api/auth/login',{form:{username:'admin',password:'123456'},headers:{'X-CSRF-TOKEN':csrf}})
     if(!logged.ok())throw new Error('Test login failed')
     csrf=(await (await client.get('/api/auth/csrf')).json()).token
     async function post(path:string,data:Record<string,unknown>){const r=await client.post('/api'+path,{data,headers:{'X-CSRF-TOKEN':csrf,'Idempotency-Key':randomUUID()}});if(!r.ok())throw new Error(path+': '+await r.text());return r.json()}
@@ -57,7 +57,19 @@ export default async function globalSetup() {
     const product=(await post('/products',{code:'CC-HUB-01',name:'七合一 USB-C 扩展坞',category:'数码配件',unit:'件',purchase_price:89,sale_price:159,safety_stock:10,active:true})).id
     await post('/inventory/count',{warehouse_id:warehouse,product_id:product,qty:20,reason:'浏览器测试专用库存'})
     await post('/orders',{customer_id:customer,shop_id:shop,warehouse_id:warehouse,external_no:'DEMO-202611-009',address:'浏览器自动化测试地址',lines:[{product_id:product,qty:1,price:159}]})
-    await post('/users',{username:'viewer',display_name:'只读观察员',role:'VIEWER',password:'Erp@123456'})
+    const channel=await master('CHANNEL','BI-CHANNEL','测试物流')
+    const order=await post('/orders',{customer_id:customer,shop_id:shop,warehouse_id:warehouse,external_no:'BI-SALES-001',address:'BI浏览器测试地址',lines:[{product_id:product,qty:2,price:159}]})
+    await post(`/orders/${order.id}/approve`,{})
+    const orderDetail=await (await client.get(`/api/detail/orders/${order.id}`)).json()
+    const shipment=orderDetail.shipments[0]
+    await post(`/shipments/${shipment.id}/pick`,{})
+    await post(`/shipments/${shipment.id}/ship`,{channel_id:channel,tracking_no:'BI-TRACK-001'})
+    const returned=await post('/returns',{order_id:order.id,reason:'BI测试退货',lines:[{line_id:orderDetail.lines[0].id,qty:1}]})
+    await post(`/returns/${returned.id}/approve`,{})
+    const returnDetail=await (await client.get(`/api/detail/returns/${returned.id}`)).json()
+    await post(`/returns/${returned.id}/receive`,{lines:[{line_id:returnDetail.lines[0].id,good_qty:1,damaged_qty:0}]})
+    await post('/users',{username:'viewer',display_name:'只读观察员',role:'VIEWER',password:'123456'})
+    for (const role of ['SALES','OPERATOR','BUYER','WAREHOUSE','AFTER_SALES','FINANCE']) await post('/users',{username:role.toLowerCase(),display_name:role,role,password:'123456'})
     await client.dispose()
     return cleanup
   } catch(error) { await cleanup(); throw error }

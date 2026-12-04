@@ -50,7 +50,7 @@ class ErpIntegrationTest {
             db.insert(
                     "INSERT INTO app_user(username,display_name,password_hash,role)"
                         + " VALUES('admin','测试管理员',?,'ADMIN')",
-                    passwords.encode("Erp@123456"));
+                    passwords.encode("123456"));
         suffix = UUID.randomUUID().toString().substring(0, 8);
         if (db.count("SELECT COUNT(*) FROM master_data WHERE kind='CATEGORY' AND name='测试分类'") == 0)
             master("CATEGORY", "TESTCAT", "测试分类");
@@ -718,7 +718,7 @@ class ErpIntegrationTest {
                                         .with(csrf())
                                         .contentType("application/json")
                                         .content(
-                                                "{\"old_password\":\"Test@12345\",\"password\":\"Changed@12345\"}"))
+                                                "{\"old_password\":\"Test@12345\",\"password\":\"123456\"}"))
                         .andReturn()
                         .getResponse()
                         .getStatus());
@@ -733,7 +733,7 @@ class ErpIntegrationTest {
                                 post("/api/auth/login")
                                         .with(csrf())
                                         .param("username", username)
-                                        .param("password", "Changed@12345"))
+                                        .param("password", "123456"))
                         .andReturn();
         var s2 = (MockHttpSession) login2.getRequest().getSession(false);
         db.update("UPDATE app_user SET active=FALSE WHERE username=?", username);
@@ -745,7 +745,7 @@ class ErpIntegrationTest {
                                 post("/api/auth/login")
                                         .with(csrf())
                                         .param("username", "admin")
-                                        .param("password", "Erp@123456"))
+                                        .param("password", "123456"))
                         .andReturn();
         var s3 = (MockHttpSession) adminLogin.getRequest().getSession(false);
         assertEquals(
@@ -757,7 +757,7 @@ class ErpIntegrationTest {
     }
 
     @Test
-    void reportsDateSemanticsAndCsvFormulaEscaping() throws Exception {
+    void biDateSemanticsAndGenericCsvFormulaEscaping() throws Exception {
         stock(10);
         long o = order(2);
         ship(o);
@@ -765,11 +765,11 @@ class ErpIntegrationTest {
         var r =
                 map(
                         mvc.perform(
-                                        get("/api/reports?from=2020-01-15&to=2020-01-15")
+                                        get("/api/bi/overview?from=2020-01-15&to=2020-01-15&shop_id=" + shop)
                                                 .with(user("admin").roles("ADMIN")))
                                 .andReturn());
         assertEquals(
-                0, new BigDecimal(r.get("gross_sales").toString()).compareTo(new BigDecimal("40")));
+                0, new BigDecimal(((Map<?, ?>) r.get("current")).get("gross_sales").toString()).compareTo(new BigDecimal("40")));
         master("CUSTOMER", "FORMULA" + suffix, "=1+1");
         var csv =
                 mvc.perform(
@@ -783,11 +783,255 @@ class ErpIntegrationTest {
         assertEquals(
                 400,
                 mvc.perform(
-                                get("/api/reports?from=2020-02-30&to=2020-03-01")
+                                get("/api/bi/overview?from=2020-02-30&to=2020-03-01")
                                         .with(user("admin").roles("ADMIN")))
                         .andReturn()
                         .getResponse()
                         .getStatus());
+    }
+
+    /** 专用店铺隔离各用例；同时覆盖多行订单、多张售后和跨期验收。 */
+    void biFixture() throws Exception {
+        stock(20);
+        write("/inventory/count", Map.of("warehouse_id", warehouse, "product_id", second,
+                "qty", 10, "reason", "BI测试库存"), 200);
+        long multi = id(write("/orders", Map.of("customer_id", customer, "shop_id", shop,
+                "warehouse_id", warehouse, "external_no", "BI-" + suffix, "address", "BI测试地址",
+                "lines", List.of(line(product, 3, 20), line(second, 2, 30))), 200));
+        ship(multi);
+        long recent = order(1); ship(recent);
+        long old = order(2); ship(old);
+        long firstLine = TestDatabase.n(db.one("SELECT id FROM sales_line WHERE order_id=? AND product_id=?", multi, product), "id");
+        long secondLine = TestDatabase.n(db.one("SELECT id FROM sales_line WHERE order_id=? AND product_id=?", multi, second), "id");
+        long r1 = id(write("/returns", Map.of("order_id", multi, "reason", "BI退货1",
+                "lines", List.of(Map.of("line_id", firstLine, "qty", 1))), 200));
+        long r2 = id(write("/returns", Map.of("order_id", multi, "reason", "BI退货2",
+                "lines", List.of(Map.of("line_id", secondLine, "qty", 1))), 200));
+        long r3 = requestReturn(old, 1);
+        inspect(r1, 1, 0); inspect(r2, 0, 1); inspect(r3, 1, 0);
+        db.update("UPDATE sales_order SET shipped_at='2020-01-02 00:00:00' WHERE id=?", multi);
+        db.update("UPDATE sales_order SET shipped_at='2020-01-03 23:59:59' WHERE id=?", recent);
+        db.update("UPDATE sales_order SET shipped_at='2019-12-31 12:00:00' WHERE id=?", old);
+        db.update("UPDATE after_sale SET received_at='2020-01-03 23:59:59' WHERE id=?", r1);
+        db.update("UPDATE after_sale SET received_at='2020-01-04 00:00:00' WHERE id=?", r2);
+        db.update("UPDATE after_sale SET received_at='2020-01-02 09:00:00' WHERE id=?", r3);
+        // 尚未验收的申请不能进入BI退货金额。
+        requestReturn(recent, 1);
+    }
+
+    com.fasterxml.jackson.databind.JsonNode biGet(String path) throws Exception {
+        var result = mvc.perform(get("/api/bi/" + path).with(user("viewer").roles("VIEWER"))).andReturn();
+        assertEquals(200, result.getResponse().getStatus(), result.getResponse().getContentAsString());
+        return json.readTree(result.getResponse().getContentAsString());
+    }
+
+    String biRange() { return "from=2020-01-02&to=2020-01-03&shop_id=" + shop; }
+
+    @Test
+    void departmentReadPermissionsCoverListsDetailsExportsAndAnalysis() throws Exception {
+        stock(10);
+        long o = order(2); ship(o);
+        long p = purchase(2); write("/purchases/" + p + "/approve", Map.of(), 200); receive(p, 1);
+        long r = requestReturn(o, 1);
+        long settlement = settlement("RECEIVABLE", o);
+        Map<String, Set<String>> reads = Map.of(
+                "ADMIN", Set.of("dashboard", "bi", "orders", "purchases", "inventory", "ledger", "operations", "shipments", "returns", "settlements", "products", "masters", "mappings", "users", "roles", "audit"),
+                "VIEWER", Set.of("dashboard", "bi", "orders", "purchases", "inventory", "ledger", "operations", "shipments", "returns", "settlements", "products", "masters", "mappings"),
+                "SALES", Set.of("orders", "returns", "shipments"),
+                "OPERATOR", Set.of("bi", "orders", "returns", "shipments"),
+                "BUYER", Set.of("purchases", "inventory", "ledger", "operations", "products", "masters", "mappings"),
+                "WAREHOUSE", Set.of("orders", "purchases", "returns", "inventory", "ledger", "operations", "shipments"),
+                "AFTER_SALES", Set.of("orders", "returns"),
+                "FINANCE", Set.of("settlements"));
+        Map<String, Long> documents = Map.of("orders", o, "purchases", p, "shipments", shipment(o), "returns", r, "settlements", settlement);
+        Map<String, String> paths = Map.of("bi", "bi/overview");
+        for (var role : reads.entrySet()) {
+            for (String resource : reads.get("ADMIN")) {
+                String path = paths.getOrDefault(resource, resource);
+                int expected = role.getValue().contains(resource) ? 200 : 403;
+                assertEquals(expected, mvc.perform(get("/api/" + path).with(user("department").roles(role.getKey())))
+                        .andReturn().getResponse().getStatus(), role.getKey() + " GET " + path);
+                if (documents.containsKey(resource)) {
+                    assertEquals(expected, mvc.perform(get("/api/detail/" + resource + "/" + documents.get(resource))
+                            .with(user("department").roles(role.getKey()))).andReturn().getResponse().getStatus(), role.getKey() + " detail " + resource);
+                }
+                if (Set.of("orders", "purchases", "inventory", "ledger", "operations", "shipments", "returns", "settlements", "products", "masters", "mappings", "users", "audit").contains(resource)) {
+                    assertEquals(expected, mvc.perform(get("/api/export/" + resource).with(user("department").roles(role.getKey())))
+                            .andReturn().getResponse().getStatus(), role.getKey() + " export " + resource);
+                }
+            }
+        }
+        for (String retired : List.of("/api/reports", "/api/export/reports"))
+            assertTrue(mvc.perform(get(retired).with(user("admin").roles("ADMIN"))).andReturn().getResponse().getStatus() >= 400);
+    }
+
+    @Test
+    void departmentLookupsAndRelatedDetailsDoNotBypassReadPermissions() throws Exception {
+        stock(4); long o = order(2); ship(o);
+        long p = purchase(1); write("/purchases/" + p + "/approve", Map.of(), 200); receive(p, 1);
+        for (String role : List.of("SALES", "OPERATOR", "WAREHOUSE", "AFTER_SALES", "FINANCE", "BUYER")) {
+            var response = mvc.perform(get("/api/lookups").with(user("department").roles(role))).andReturn();
+            assertEquals(200, response.getResponse().getStatus());
+            var lookups = json.readTree(response.getResponse().getContentAsString());
+            for (var item : lookups.get("masters")) {
+                assertFalse(item.has("contact")); assertFalse(item.has("phone"));
+                if (role.equals("SALES") || role.equals("OPERATOR") || role.equals("AFTER_SALES"))
+                    assertNotEquals("SUPPLIER", item.get("kind").asText());
+            }
+            if (role.equals("FINANCE")) {
+                assertEquals(0, lookups.get("masters").size());
+                assertEquals(0, lookups.get("products").size());
+            } else {
+                assertFalse(lookups.get("products").isEmpty());
+                if (!role.equals("BUYER")) {
+                    assertFalse(lookups.get("products").get(0).has("purchase_price"));
+                    assertEquals(0, lookups.get("mappings").size());
+                }
+            }
+            if (Set.of("SALES", "OPERATOR", "WAREHOUSE", "AFTER_SALES").contains(role)) {
+                var detail = json.readTree(mvc.perform(get("/api/detail/orders/" + o).with(user("department").roles(role)))
+                        .andReturn().getResponse().getContentAsString());
+                assertFalse(detail.has("settlements"));
+                if (!role.equals("WAREHOUSE")) assertFalse(detail.has("ledger"));
+            }
+        }
+        var buyer = json.readTree(mvc.perform(get("/api/detail/purchases/" + p).with(user("buyer").roles("BUYER")))
+                .andReturn().getResponse().getContentAsString());
+        assertFalse(buyer.has("settlements"));
+    }
+
+    @Test
+    void salesWarehouseAfterSalesAndFinanceCompleteOnlyTheirOwnActions() throws Exception {
+        Map<String, String> actors = new HashMap<>();
+        for (String role : List.of("SALES", "OPERATOR", "WAREHOUSE", "AFTER_SALES", "FINANCE", "BUYER")) {
+            String username = "dept_" + role.toLowerCase(Locale.ROOT) + "_" + suffix;
+            write("/users", Map.of("username", username, "display_name", role, "password", "Test@12345", "role", role), 200);
+            actors.put(role, username);
+        }
+        stock(10);
+        Map<String, Object> body = Map.of("customer_id", customer, "shop_id", shop, "warehouse_id", warehouse,
+                "external_no", "DEPT-" + suffix, "address", "部门测试地址", "lines", List.of(line(product, 2, 20)));
+        assertEquals(403, request("/orders", body, UUID.randomUUID().toString(), actors.get("OPERATOR"), "OPERATOR").getResponse().getStatus());
+        assertEquals(403, request("/orders/sync", Map.of(), UUID.randomUUID().toString(), actors.get("SALES"), "SALES").getResponse().getStatus());
+        assertEquals(400, request("/orders/sync", Map.of(), UUID.randomUUID().toString(), actors.get("OPERATOR"), "OPERATOR").getResponse().getStatus());
+        var created = request("/orders", body, UUID.randomUUID().toString(), actors.get("SALES"), "SALES");
+        assertEquals(200, created.getResponse().getStatus()); long o = id(map(created));
+        assertEquals(403, request("/orders/" + o + "/approve", Map.of(), UUID.randomUUID().toString(), actors.get("BUYER"), "BUYER").getResponse().getStatus());
+        assertEquals(200, request("/orders/" + o + "/approve", Map.of(), UUID.randomUUID().toString(), actors.get("SALES"), "SALES").getResponse().getStatus());
+        long shipment = shipment(o);
+        assertEquals(200, request("/shipments/" + shipment + "/pick", Map.of(), UUID.randomUUID().toString(), actors.get("WAREHOUSE"), "WAREHOUSE").getResponse().getStatus());
+        assertEquals(200, request("/shipments/" + shipment + "/ship", Map.of("channel_id", channel, "tracking_no", "DEPT-" + suffix),
+                UUID.randomUUID().toString(), actors.get("WAREHOUSE"), "WAREHOUSE").getResponse().getStatus());
+        var returned = request("/returns", Map.of("order_id", o, "reason", "部门售后测试", "lines", List.of(Map.of("line_id", salesLine(o), "qty", 1))),
+                UUID.randomUUID().toString(), actors.get("SALES"), "SALES");
+        assertEquals(200, returned.getResponse().getStatus()); long r = id(map(returned));
+        assertEquals(403, request("/returns/" + r + "/approve", Map.of(), UUID.randomUUID().toString(), actors.get("SALES"), "SALES").getResponse().getStatus());
+        assertEquals(200, request("/returns/" + r + "/approve", Map.of(), UUID.randomUUID().toString(), actors.get("AFTER_SALES"), "AFTER_SALES").getResponse().getStatus());
+        long returnLine = TestDatabase.n(db.one("SELECT id FROM after_sale_line WHERE return_id=?", r), "id");
+        assertEquals(200, request("/returns/" + r + "/receive", Map.of("lines", List.of(Map.of("line_id", returnLine, "good_qty", 1, "damaged_qty", 0))),
+                UUID.randomUUID().toString(), actors.get("WAREHOUSE"), "WAREHOUSE").getResponse().getStatus());
+        long settlement = settlement("RECEIVABLE", o);
+        Map<String, Object> payment = Map.of("amount", 40, "method", "BANK");
+        assertEquals(403, request("/settlements/" + settlement + "/payments", payment, UUID.randomUUID().toString(), actors.get("SALES"), "SALES").getResponse().getStatus());
+        assertEquals(200, request("/settlements/" + settlement + "/payments", payment, UUID.randomUUID().toString(), actors.get("FINANCE"), "FINANCE").getResponse().getStatus());
+    }
+
+    @Test
+    void biSalesAggregatesLinesWithoutDuplicationAndComparesEqualPeriods() throws Exception {
+        biFixture();
+        var result = biGet("overview?" + biRange());
+        var current = result.get("current");
+        assertEquals(140, current.get("gross_sales").intValue());
+        assertEquals(40, current.get("sales_returns").intValue());
+        assertEquals(100, current.get("net_sales").intValue());
+        assertEquals(2, current.get("shipped_orders").intValue());
+        assertEquals(6, current.get("shipped_qty").intValue());
+        assertEquals(2, current.get("returned_qty").intValue());
+        assertEquals("2019-12-31", result.get("previous_from").asText());
+        assertEquals("2020-01-01", result.get("previous_to").asText());
+        assertEquals(40, result.get("previous").get("gross_sales").intValue());
+        assertEquals(150, result.get("net_sales_change").intValue());
+        var selected = biGet("overview?" + biRange() + "&product_id=" + second).get("current");
+        assertEquals(60, selected.get("net_sales").intValue());
+        assertEquals(1, selected.get("shipped_orders").intValue());
+        assertEquals(0, biGet("overview?" + biRange() + "&warehouse_id=" + target).get("current").get("net_sales").intValue());
+        assertEquals(0, biGet("overview?from=2020-01-01&to=2020-01-01&shop_id=" + shop).get("current").get("shipped_orders").intValue());
+    }
+
+    @Test
+    void biTrendFillsEmptyBucketsAndKeepsCrossPeriodReturns() throws Exception {
+        biFixture();
+        String range = "from=2020-01-01&to=2020-01-04&shop_id=" + shop;
+        var days = biGet("sales/trend?" + range);
+        assertEquals(4, days.size());
+        assertEquals(0, days.get(0).get("net_sales").intValue());
+        assertEquals(-30, days.get(3).get("net_sales").intValue());
+        var weeks = biGet("sales/trend?" + range + "&grain=week");
+        assertEquals(1, weeks.size());
+        assertEquals("2019-12-30", weeks.get(0).get("period").asText());
+        assertEquals("2020-01-01", weeks.get(0).get("from").asText());
+        assertEquals("2020-01-04", weeks.get(0).get("to").asText());
+        assertEquals(70, weeks.get(0).get("net_sales").intValue());
+        var months = biGet("sales/trend?from=2019-12-31&to=2020-02-01&grain=month&shop_id=" + shop);
+        assertEquals(3, months.size());
+        assertEquals(0, months.get(2).get("net_sales").intValue());
+        var negative = biGet("overview?from=2020-01-04&to=2020-01-04&shop_id=" + shop);
+        assertEquals(-30, negative.get("current").get("net_sales").intValue());
+        assertFalse(negative.has("net_sales_change")); // 上期净销售额为0。
+        assertEquals(0, biGet("overview?from=2020-03-01&to=2020-03-01&shop_id=" + shop).get("net_sales_change").intValue());
+    }
+
+    @Test
+    void biRankingDetailsAndCsvReconcileWithFilteredSummary() throws Exception {
+        biFixture();
+        db.update("UPDATE product SET name='=1+1' WHERE id=?", product);
+        db.update("UPDATE sales_line SET product_name='=1+1' WHERE product_id=?", product);
+        db.update("UPDATE after_sale_line SET product_name='=1+1' WHERE product_id=?", product);
+        var ranking = biGet("sales/ranking?" + biRange() + "&dimension=product");
+        assertEquals(2, ranking.size());
+        assertEquals(second, ranking.get(0).get("id").longValue());
+        assertEquals(60, ranking.get(0).get("net_sales").intValue());
+        assertEquals(40, ranking.get(1).get("net_sales").intValue());
+        var shops = biGet("sales/ranking?" + biRange());
+        assertEquals(1, shops.size()); assertEquals(100, shops.get(0).get("net_sales").intValue());
+        var rows = biGet("sales/details?" + biRange() + "&size=100");
+        assertEquals(5, rows.get("total").intValue());
+        BigDecimal net = BigDecimal.ZERO;
+        for (var row : rows.get("items")) net = net.add(row.get("net_sales").decimalValue());
+        assertEquals(0, net.compareTo(BigDecimal.valueOf(100)));
+        var page1 = biGet("sales/details?" + biRange() + "&size=1&page=1").get("items").get(0);
+        var page2 = biGet("sales/details?" + biRange() + "&size=1&page=2").get("items").get(0);
+        assertNotEquals(page1.toString(), page2.toString());
+        var filtered = biGet("sales/details?" + biRange() + "&product_id=" + second);
+        assertEquals(1, filtered.get("total").intValue());
+        String csv = mvc.perform(get("/api/bi/sales/export?" + biRange()).with(user("viewer").roles("VIEWER")))
+                .andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+        assertTrue(csv.startsWith("\ufeff业务类型"));
+        assertTrue(csv.contains("\"'=1+1\""));
+        assertEquals(6, csv.lines().count());
+        BigDecimal csvNet = BigDecimal.ZERO;
+        for (String row : csv.lines().skip(1).toList()) {
+            String last = row.substring(row.lastIndexOf(',') + 1).replace("\"", "");
+            csvNet = csvNet.add(new BigDecimal(last));
+        }
+        assertEquals(0, csvNet.compareTo(net));
+        String empty = mvc.perform(get("/api/bi/sales/export?" + biRange() + "&warehouse_id=" + target)
+                .with(user("viewer").roles("VIEWER"))).andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+        assertEquals(1, empty.lines().count());
+    }
+
+    @Test
+    void biEndpointsRequireLoginAndValidateAnalysisParameters() throws Exception {
+        for (String path : List.of("overview", "sales/trend", "sales/ranking", "sales/details", "sales/export")) {
+            assertEquals(401, mvc.perform(get("/api/bi/" + path)).andReturn().getResponse().getStatus());
+            assertEquals(200, mvc.perform(get("/api/bi/" + path + "?shop_id=" + shop)
+                    .with(user("viewer").roles("VIEWER"))).andReturn().getResponse().getStatus());
+            for (String bad : List.of("from=2020-02-30", "from=2020-02-01&to=2020-01-01",
+                    "from=2020-01-01&to=2021-01-01", "grain=bad", "dimension=bad", "size=101", "page=0", "shop_id=-1")) {
+                assertEquals(400, mvc.perform(get("/api/bi/" + path + "?" + bad)
+                        .with(user("viewer").roles("VIEWER"))).andReturn().getResponse().getStatus(), path + " / " + bad);
+            }
+        }
     }
 
     @Test

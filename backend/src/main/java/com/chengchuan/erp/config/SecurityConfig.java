@@ -8,7 +8,6 @@ import jakarta.servlet.*;
 import jakarta.servlet.http.*;
 
 import org.springframework.context.annotation.*;
-import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -48,54 +47,20 @@ public class SecurityConfig {
 
     @Bean
     SecurityFilterChain securityFilterChain(
-            HttpSecurity http, AppUserMapper userMapper, AuditService audit) throws Exception {
+            HttpSecurity http, AppUserMapper userMapper, AuditService audit,
+            com.chengchuan.erp.security.AccessPolicy accessPolicy) throws Exception {
         http.authorizeHttpRequests(
                         authorize ->
                                 authorize
                                         .requestMatchers(
                                                 "/api/auth/csrf", "/api/auth/login", "/api/health")
                                         .permitAll()
-                                        .requestMatchers(
-                                                HttpMethod.POST, "/api/orders", "/api/orders/**")
-                                        .hasAnyRole("ADMIN", "OPERATOR")
-                                        .requestMatchers(
-                                                HttpMethod.POST, "/api/purchases/*/receive")
-                                        .hasAnyRole("ADMIN", "WAREHOUSE")
-                                        .requestMatchers(
-                                                HttpMethod.POST,
-                                                "/api/purchases",
-                                                "/api/purchases/**")
-                                        .hasAnyRole("ADMIN", "BUYER")
-                                        .requestMatchers(HttpMethod.POST, "/api/returns/*/receive")
-                                        .hasAnyRole("ADMIN", "WAREHOUSE")
-                                        .requestMatchers(
-                                                HttpMethod.POST, "/api/returns", "/api/returns/**")
-                                        .hasAnyRole("ADMIN", "OPERATOR")
-                                        .requestMatchers(
-                                                HttpMethod.POST,
-                                                "/api/shipments/**",
-                                                "/api/inventory/**")
-                                        .hasAnyRole("ADMIN", "WAREHOUSE")
-                                        .requestMatchers(HttpMethod.POST, "/api/settlements/**")
-                                        .hasAnyRole("ADMIN", "FINANCE")
-                                        .requestMatchers(
-                                                HttpMethod.POST,
-                                                "/api/products",
-                                                "/api/masters",
-                                                "/api/mappings")
-                                        .hasAnyRole("ADMIN", "BUYER")
-                                        .requestMatchers(
-                                                HttpMethod.PUT,
-                                                "/api/products/**",
-                                                "/api/masters/**",
-                                                "/api/mappings/**")
-                                        .hasAnyRole("ADMIN", "BUYER")
-                                        .requestMatchers(HttpMethod.POST, "/api/users")
-                                        .hasRole("ADMIN")
-                                        .requestMatchers(HttpMethod.PUT, "/api/users/**")
-                                        .hasRole("ADMIN")
-                                        .requestMatchers("/api/**")
+                                        .requestMatchers("/api/auth/**", "/api/lookups")
                                         .authenticated()
+                                        .requestMatchers("/api/**")
+                                        .access((authentication, context) ->
+                                                new org.springframework.security.authorization.AuthorizationDecision(
+                                                        accessPolicy.authorize(authentication.get(), context.getRequest())))
                                         .anyRequest()
                                         .permitAll())
                 .csrf(csrf -> csrf.csrfTokenRequestHandler(new CsrfTokenRequestAttributeHandler()))

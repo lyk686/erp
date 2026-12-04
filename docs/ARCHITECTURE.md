@@ -44,3 +44,13 @@ IdempotencyService要求调用方已有事务，业务Service公开写方法负�
 ## 测试隔离
 
 后端和浏览器自动化都创建随机命名的专用MySQL库。测试装载表结构并创建测试所需资料；运行后只删除各自创建的测试库。业务库只用于人工操作，自动化不向其中新增测试单据。
+
+## 销售 BI 分析中心（2026-12-04）
+
+销售分析独立使用 `BiController → BiService / BiServiceImpl → BiMapper / BiMapper.xml`，不继续向通用 QueryService 堆叠分析逻辑。`BiQuery` 统一日期和店铺/仓库/商品筛选，明确的VO返回指标、对比、趋势、排行和明细。SQL将发货商品行与验收退货商品行合并为事件集合后聚合，避免一对多连接放大金额；单次请求使用只读可重复读事务。
+
+前端 `SalesBi.vue` 从现有hash导航按需加载，图表使用封装的 `BiChart.vue`。不改变原报表及订单/售后详情入口，不增加数据库表或初始化数据。指标、查询参数和业务边界详见 `BI.md`。
+
+## 工作区与部门权限（2026-12-04）
+
+五个工作区由 `frontend/src/navigation.ts` 定义，按 `/api/auth/me` 返回的能力列表过滤页面和按钮。后端 `AccessPolicy` 集中定义八个角色的查询与动作权限，Spring Security对业务API默认拒绝；列表、详情、导出和写入使用同一规则。选择项及关联结算按权限裁剪，账号角色变化撤销旧会话。完整权限矩阵见 `ACCESS.md`。经营概览由 DashboardController / DashboardMapper 提供，旧 ReportController、ReportMapper、汇总VO及报表导出已删除。

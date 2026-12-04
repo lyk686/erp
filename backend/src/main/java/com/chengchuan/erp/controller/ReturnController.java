@@ -30,7 +30,7 @@ public class ReturnController {
     }
 
     @PostMapping("/returns")
-    @PreAuthorize("hasAnyRole('ADMIN','OPERATOR')")
+    @PreAuthorize("@accessPolicy.canAction('returns:create')")
     public ActionResult create(
             @Valid @RequestBody ReturnCreateRequest request,
             @RequestHeader("Idempotency-Key") String key) {
@@ -38,14 +38,14 @@ public class ReturnController {
     }
 
     @PostMapping("/returns/{id}/approve")
-    @PreAuthorize("hasAnyRole('ADMIN','OPERATOR')")
+    @PreAuthorize("@accessPolicy.canAction('returns:review')")
     public ActionResult approve(
             @PathVariable long id, @RequestHeader("Idempotency-Key") String key) {
         return returnService.approve(id, key);
     }
 
     @PostMapping("/returns/{id}/reject")
-    @PreAuthorize("hasAnyRole('ADMIN','OPERATOR')")
+    @PreAuthorize("@accessPolicy.canAction('returns:review')")
     public ActionResult reject(
             @PathVariable long id, @RequestHeader("Idempotency-Key") String key) {
         return returnService.reject(id, key);

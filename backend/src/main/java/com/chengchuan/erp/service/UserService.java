@@ -6,7 +6,7 @@ import com.chengchuan.erp.vo.*;
 import java.util.List;
 
 public interface UserService {
-    List<String> ROLES = List.of("ADMIN", "OPERATOR", "BUYER", "WAREHOUSE", "FINANCE", "VIEWER");
+    List<String> ROLES = List.of("ADMIN", "SALES", "OPERATOR", "BUYER", "WAREHOUSE", "AFTER_SALES", "FINANCE", "VIEWER");
 
     ActionResult create(UserCreateRequest request, String key);
 

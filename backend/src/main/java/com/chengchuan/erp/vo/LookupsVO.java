@@ -5,4 +5,4 @@ import com.chengchuan.erp.entity.*;
 import java.util.List;
 
 public record LookupsVO(
-        List<MasterData> masters, List<Product> products, List<SkuMapping> mappings) {}
+        List<MasterLookupVO> masters, List<ProductLookupVO> products, List<SkuMapping> mappings) {}

@@ -30,7 +30,7 @@ public class OrderController {
     }
 
     @PostMapping("/orders")
-    @PreAuthorize("hasAnyRole('ADMIN','OPERATOR')")
+    @PreAuthorize("@accessPolicy.canAction('orders:create')")
     public ActionResult create(
             @Valid @RequestBody OrderCreateRequest request,
             @RequestHeader("Idempotency-Key") String key) {
@@ -38,7 +38,7 @@ public class OrderController {
     }
 
     @PostMapping("/orders/sync")
-    @PreAuthorize("hasAnyRole('ADMIN','OPERATOR')")
+    @PreAuthorize("@accessPolicy.canAction('orders:sync')")
     public ActionResult synchronize(
             @Valid @RequestBody OrderSyncRequest request,
             @RequestHeader("Idempotency-Key") String key) {
@@ -46,14 +46,14 @@ public class OrderController {
     }
 
     @PostMapping("/orders/{id}/approve")
-    @PreAuthorize("hasAnyRole('ADMIN','OPERATOR')")
+    @PreAuthorize("@accessPolicy.canAction('orders:manage')")
     public ActionResult approve(
             @PathVariable long id, @RequestHeader("Idempotency-Key") String key) {
         return orderService.approve(id, key);
     }
 
     @PostMapping("/orders/{id}/cancel")
-    @PreAuthorize("hasAnyRole('ADMIN','OPERATOR')")
+    @PreAuthorize("@accessPolicy.canAction('orders:manage')")
     public ActionResult cancel(
             @PathVariable long id, @RequestHeader("Idempotency-Key") String key) {
         return orderService.cancel(id, key);

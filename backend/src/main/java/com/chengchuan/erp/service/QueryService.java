@@ -47,7 +47,5 @@ public interface QueryService {
 
     DashboardVO dashboard();
 
-    ReportVO reports(PageQuery query);
-
     List<?> export(String resource, PageQuery query);
 }

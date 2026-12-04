@@ -40,7 +40,8 @@ public class QueryServiceImpl implements QueryService {
     private final SkuMappingMapper skuMappingMapper;
     private final StockLedgerMapper stockLedgerMapper;
     private final TrackingEventMapper trackingEventMapper;
-    private final ReportMapper reportMapper;
+    private final DashboardMapper dashboardMapper;
+    private final com.chengchuan.erp.security.AccessPolicy accessPolicy;
 
     @Override
     public PageResult<MasterData> masters(PageQuery query) {
@@ -174,20 +175,28 @@ public class QueryServiceImpl implements QueryService {
 
     @Override
     public LookupsVO lookups() {
-        return new LookupsVO(
-                masterDataMapper.selectList(null),
-                productMapper.selectList(null),
-                skuMappingMapper.selectList(null));
+        Set<String> kinds = accessPolicy.lookupKinds();
+        var masters = masterDataMapper.selectList(null).stream()
+                .filter(item -> kinds.contains(item.getKind()))
+                .map(item -> new MasterLookupVO(item.getId(), item.getKind(), item.getCode(), item.getName(), item.getActive()))
+                .toList();
+        boolean costs = Set.of("ADMIN", "BUYER", "VIEWER").contains(accessPolicy.currentRole());
+        boolean sales = accessPolicy.canRead("orders");
+        var products = kinds.isEmpty() ? List.<ProductLookupVO>of() : productMapper.selectList(null).stream()
+                .map(item -> new ProductLookupVO(item.getId(), item.getCode(), item.getName(), item.getActive(),
+                        costs ? item.getPurchasePrice() : null, sales ? item.getSalePrice() : null)).toList();
+        return new LookupsVO(masters, products,
+                accessPolicy.canRead("mappings") ? skuMappingMapper.selectList(null) : List.of());
     }
 
     @Override
     public OrderVO orderDetail(long id) {
         OrderVO order = found(salesOrderMapper.selectView(id));
         order.setLines(salesLineMapper.selectDetailLines(id));
-        order.setShipments(shipmentMapper.selectByOrder(id));
-        order.setReturns(afterSaleMapper.selectByOrder(id));
-        order.setSettlements(settlementMapper.selectByRoot("ORDER", id));
-        order.setLedger(stockLedgerMapper.selectForOrder(id, order.getDocNo()));
+        order.setShipments(accessPolicy.canRead("shipments") ? shipmentMapper.selectByOrder(id) : null);
+        order.setReturns(accessPolicy.canRead("returns") ? afterSaleMapper.selectByOrder(id) : null);
+        order.setSettlements(accessPolicy.canRead("settlements") ? settlementMapper.selectByRoot("ORDER", id) : null);
+        order.setLedger(accessPolicy.canRead("ledger") ? stockLedgerMapper.selectForOrder(id, order.getDocNo()) : null);
         order.setTimeline(auditLogMapper.selectByObjectNo(order.getDocNo()));
         return order;
     }
@@ -198,7 +207,7 @@ public class QueryServiceImpl implements QueryService {
         purchase.setLines(purchaseLineMapper.selectByPurchase(id));
         purchase.setReceipts(goodsReceiptMapper.selectByPurchase(id));
         purchase.setPurchaseReturns(purchaseReturnMapper.selectByPurchase(id));
-        purchase.setSettlements(settlementMapper.selectByRoot("PURCHASE", id));
+        purchase.setSettlements(accessPolicy.canRead("settlements") ? settlementMapper.selectByRoot("PURCHASE", id) : null);
         purchase.setLedger(stockLedgerMapper.selectForPurchase(id));
         purchase.setTimeline(auditLogMapper.selectByObjectNo(purchase.getDocNo()));
         return purchase;
@@ -217,7 +226,7 @@ public class QueryServiceImpl implements QueryService {
     public ReturnVO returnDetail(long id) {
         ReturnVO returned = found(afterSaleMapper.selectView(id));
         returned.setLines(afterSaleLineMapper.selectByReturn(id));
-        returned.setSettlements(settlementMapper.selectBySource(returned.getDocNo()));
+        returned.setSettlements(accessPolicy.canRead("settlements") ? settlementMapper.selectBySource(returned.getDocNo()) : null);
         returned.setTimeline(auditLogMapper.selectByObjectNo(returned.getDocNo()));
         return returned;
     }
@@ -234,43 +243,25 @@ public class QueryServiceImpl implements QueryService {
     public DashboardVO dashboard() {
         DashboardVO dashboard = new DashboardVO();
         dashboard.setNetSales(
-                reportMapper.grossSalesAll().subtract(reportMapper.returnedSalesAll()));
-        dashboard.setPendingOrders(reportMapper.pendingOrders());
-        dashboard.setPendingShipments(reportMapper.pendingShipments());
-        dashboard.setLowStock(reportMapper.lowStock());
-        dashboard.setReceivable(reportMapper.receivable());
-        dashboard.setPayable(reportMapper.payable());
+                dashboardMapper.grossSalesAll().subtract(dashboardMapper.returnedSalesAll()));
+        dashboard.setPendingOrders(dashboardMapper.pendingOrders());
+        dashboard.setPendingShipments(dashboardMapper.pendingShipments());
+        dashboard.setLowStock(dashboardMapper.lowStock());
+        dashboard.setReceivable(dashboardMapper.receivable());
+        dashboard.setPayable(dashboardMapper.payable());
         List<TrendVO> trend = new ArrayList<>();
         for (int i = 6; i >= 0; i--) {
             LocalDate day = LocalDate.now().minusDays(i);
             trend.add(
                     new TrendVO(
                             day.toString(),
-                            reportMapper.salesInRange(
+                            dashboardMapper.salesInRange(
                                     day.atStartOfDay(), day.plusDays(1).atStartOfDay())));
         }
         dashboard.setTrend(trend);
         dashboard.setRecentOrders(salesOrderMapper.selectPageRows(new PageQuery(), 6, 0));
         dashboard.setRecentActivity(auditLogMapper.selectRecentBusiness());
         return dashboard;
-    }
-
-    @Override
-    public ReportVO reports(PageQuery query) {
-        query.validateDates();
-        LocalDateTime from = query.getFromTime(), to = query.getToTime();
-        ReportVO report = new ReportVO();
-        report.setGrossSales(reportMapper.salesInRange(from, to));
-        report.setSalesReturns(reportMapper.returnsInRange(from, to));
-        report.setNetSales(report.getGrossSales().subtract(report.getSalesReturns()));
-        report.setPurchases(reportMapper.purchasesInRange(from, to));
-        report.setPurchaseReturns(reportMapper.purchaseReturnsInRange(from, to));
-        report.setTopProducts(reportMapper.topProducts(from, to));
-        report.setOrderStatus(reportMapper.orderStatuses(from, to));
-        report.setInventoryTotals(reportMapper.inventoryTotals());
-        report.setFrom(from.toLocalDate().toString());
-        report.setTo(to.minusDays(1).toLocalDate().toString());
-        return report;
     }
 
     @Override

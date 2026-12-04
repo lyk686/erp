@@ -36,9 +36,9 @@ public final class BusinessRules {
 
     public static String password(String value) {
         if (value == null
-                || value.length() < 8
+                || value.length() < 6
                 || value.getBytes(StandardCharsets.UTF_8).length > 72) {
-            throw new BusinessException(400, "密码需至少8个字符，且不超过72字节");
+            throw new BusinessException(400, "密码需至少6个字符，且不超过72字节");
         }
         return value;
     }

@@ -24,7 +24,6 @@ export const pageMeta:Record<string,{title:string,sub:string,eyebrow:string}>={
  shipments:{title:'发货与物流',sub:'确认拣货、出库发货，并通过模拟物流追踪交付进度。',eyebrow:'FULFILLMENT'},
  returns:{title:'售后服务',sub:'退货审批、良品验收与报损处理，完整追溯售后过程。',eyebrow:'AFTER SALES'},
  settlements:{title:'收支结算',sub:'区分业务发生与资金到账，跟进每一笔应收应付。',eyebrow:'SETTLEMENTS'},
- reports:{title:'报表分析',sub:'基于实际收货、发货与退货记录，观察业务表现。',eyebrow:'BUSINESS INSIGHTS'},
+ bi:{title:'BI 分析中心',sub:'从销售趋势到业务单据，理解每一个数字的来源。',eyebrow:'BUSINESS INTELLIGENCE'},
  system:{title:'系统管理',sub:'管理团队账号与角色，追溯关键业务操作。',eyebrow:'ADMINISTRATION'},
- learn:{title:'业务学习',sub:'跟着一张订单，从采购入库走到履约、售后与结算。',eyebrow:'LEARNING CENTER'}
 }

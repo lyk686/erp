@@ -21,7 +21,7 @@ const fields=computed<Field[]>(()=>{
     case 'product':return [text('code','SKU 编码'),text('name','商品名称'),select('category','商品分类',masters('CATEGORY').map(x=>({value:x.label,label:x.label}))),text('spec','规格说明',false),select('unit','计量单位',masters('UNIT').map(x=>({value:x.label,label:x.label}))),text('purchase_price','参考采购价',true,'money'),text('sale_price','销售价',true,'money'),text('safety_stock','安全库存',true,'number'),text('active','启用状态',false,'switch')]
     case 'master':return [text('code','资料编码'),text('name','资料名称'),text('contact','联系人',false),text('phone','联系电话',false),text('notes','备注',false,'textarea'),text('active','启用状态',false,'switch')]
     case 'mapping':return [select('shop_id','所属店铺',masters('SHOP')),text('external_sku','平台 SKU'),select('product_id','内部商品',productOptions.value)]
-    case 'user':return [...(props.context.id?[]:[text('username','登录账号')]),text('display_name','用户姓名'),select('role','业务角色',['ADMIN','OPERATOR','BUYER','WAREHOUSE','FINANCE','VIEWER'].map(v=>({value:v,label:label(v)}))),text('password',props.context.id?'重置密码（留空保留）':'初始密码',!props.context.id,'password'),text('active','账号启用',false,'switch')]
+    case 'user':return [...(props.context.id?[]:[text('username','登录账号')]),text('display_name','用户姓名'),select('role','业务角色',['ADMIN','SALES','OPERATOR','BUYER','WAREHOUSE','AFTER_SALES','FINANCE','VIEWER'].map(v=>({value:v,label:label(v)}))),text('password',props.context.id?'重置密码（留空保留）':'初始密码',!props.context.id,'password'),text('active','账号启用',false,'switch')]
     case 'purchase':return [select('supplier_id','供应商',masters('SUPPLIER')),warehouse,text('expected_date','预计到货日期',false,'date'),text('notes','采购备注',false,'textarea')]
     case 'order':case 'sync':return [select('shop_id','所属店铺',masters('SHOP')),select('customer_id','客户',masters('CUSTOMER')),warehouse,text('external_no','平台订单号'),text('address','收货地址',true,'textarea'),text('notes','订单备注',false)]
     case 'purchaseReturn':return [select('line_id','退货商品',(props.context.lines||[]).filter((l:Row)=>l.received>l.returned).map((l:Row)=>({value:l.id,label:l.product_name+' / 可退 '+(l.received-l.returned)}))),text('qty','退货数量',true,'number'),text('reason','退货原因',true,'textarea')]
@@ -48,7 +48,7 @@ onMounted(async()=>{
   if(props.mode==='count'||props.mode==='transfer'){form.warehouse_id=props.context.warehouse_id;form.product_id=props.context.product_id;if(props.mode==='count')form.qty=props.context.on_hand??0}
   if(props.mode==='track'){form.status=props.context.status==='SHIPPED'?'IN_TRANSIT':'DELIVERED';form.description=form.status==='IN_TRANSIT'?'包裹已到达中转中心':'收件人已签收'}
   if(props.mode==='pay')form.amount=Number(props.context.amount)-Number(props.context.paid)
-  if(props.mode==='user')form.password=''
+  if(props.mode==='user')form.password=props.context.id?'':'123456'
   if(props.mode==='return'){
     if(props.context.order_id){form.order_id=props.context.order_id;await loadOrder()}
     else try{const r=await Promise.all([api('/orders?status=SHIPPED&size=100'),api('/orders?status=COMPLETED&size=100')]);sourceOrders.value=r.flatMap(x=>x.items)}catch(e){error(e)}
